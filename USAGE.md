@@ -1,56 +1,97 @@
-# Using ZIP Uploads and Credit Monitoring
+USAGE
 
-## Upload papers or an archive
+Day-to-day operation of Hybrid RAG v22: uploading papers (including ZIPs), reading the credit display, resetting a provider's balance, and switching database backends when you already have data in one of them.
 
-Use **Add papers** in the Gradio UI to select individual PDF, TXT, Markdown, Python, JavaScript, or Jupyter Notebook files. You can also upload a ZIP archive containing a mix of those files.
+1. Starting the app
+bash
+source .venv/bin/activate        # if you installed with git + pip
+python gradio-ui.py
 
-The importer:
+or, via Docker:
 
-1. validates each archive member before extracting it;
-2. rejects path-traversal entries and members larger than the configured limit;
-3. indexes only `.pdf`, `.txt`, `.md`, `.py`, `.js`, and `.ipynb` files;
-4. automatically classifies each accepted file into its best domain partition;
-5. ignores byte-identical duplicates using a SHA-256 content hash; and
-6. shows indexed, duplicate, skipped, and failed filenames in the upload result.
+bash
+docker run --rm -p 7860:7860 --env-file .env -v rag-data:/app/uploads hybrid-rag-v22
 
-Unsupported files such as `.exe`, `.jpg`, `.winmd`, nested ZIP files, and hidden archive metadata are skipped automatically. The defaults limit a ZIP to 250 files and each member to 25 MB. Adjust `MAX_ZIP_FILES` and `MAX_ZIP_MEMBER_BYTES` only if your deployment has appropriate disk and resource limits.
+Open http://localhost:7860. The console/log output on startup tells you which database backend is active (SQLite or PostgreSQL + pgvector) and whether pgvector's native index was created — check this first if search results seem off after a config change.
 
-## Set and read credits
+2. Uploading papers
+Single files
 
-Each provider has four relevant settings:
+Use the file upload control and pick one or more .pdf, .txt, .md, .py, .js, or .ipynb files directly. Each is classified into a domain partition automatically as it's ingested.
 
-```text
-CLAUDE_CREDITS_USD=5.67
-CLAUDE_CREDITS_TOKENS=1234567
-CLAUDE_INPUT_PRICE=0.80
-CLAUDE_OUTPUT_PRICE=2.40
-```
+ZIP archives
 
-- `*_CREDITS_USD` and `*_CREDITS_TOKENS` are your starting balances.
-- `*_INPUT_PRICE` and `*_OUTPUT_PRICE` are USD per one million tokens.
-- The dashboard shows remaining USD and tokens, and the accumulated amount used.
-- The `usage` table stores each successful call’s provider, model, input tokens, output tokens, cost, and timestamp.
+Upload a .zip the same way — it's detected by extension and handled differently from a single document:
 
-An API request is allowed only when the remaining USD and remaining token balance can cover its estimated prompt plus maximum output. If the selected provider cannot run, v22 tries the next configured provider. If none can run, it uses local evidence extraction and places the reason in **Generation usage**.
+The archive is extracted into uploads/<archive-name>_<hash>/, so re-uploading the same archive later doesn't collide with the first extraction.
+Every member is checked against the supported extension list (.pdf .txt .md .py .js .ipynb) — anything else (.exe, .jpg, .docx, ...) is skipped automatically, not ingested and not an error.
+Any member larger than MAX_ZIP_MEMBER_BYTES (default 25 MB) is skipped with the same "skipped" reporting, not a failure.
+Archives with more members than MAX_ZIP_FILES (default 250) are rejected outright with an explanation, before extraction proceeds.
+Path traversal inside the archive (e.g. a member trying to write outside its extraction folder) is rejected per-member.
 
-The comparison screen runs Hybrid RAG, Standard RAG, and Direct AI, so it can make up to three provider calls. Each successful call is independently displayed and charged. Use the credit panel before running large comparisons.
+After ingestion you get a summary like:
 
-## Resetting usage for a new budget period
+Ingestion complete: 12 file(s) indexed.
+Partitions: transformer_2017: 7, resnet_2016: 5
+Duplicates ignored: bert.pdf (same as attention_is_all_you_need.pdf)
+Unsupported/skipped: notes.docx (unsupported .docx), diagram.png (unsupported .png)
 
-Usage and the first configured starting balance are intentionally persistent. To begin a new accounting period, back up the database, set the new balances in `.env`, then delete the relevant provider's `usage` and `credit_accounts` rows. v22 will seed the new balance at its next credit check.
+Duplicate detection is by file content hash, not filename — re-uploading an identical file (even renamed, even repackaged into a different ZIP) is recognized and skipped rather than re-indexed.
+
+3. Choosing a provider per question
+
+The UI's provider dropdown selects Claude / Gemini / OpenAI / a configured compatible endpoint for that request. The engine still falls back through the remaining configured providers automatically if your chosen one fails, is unavailable, or is out of credits — you don't need to manually retry with a different provider.
+
+The API key field in the UI is a per-request override: typing a key there uses it for that call only and restores whatever was in the environment immediately afterward. It is never persisted to .env, the database, or disk.
+
+4. Reading the credit display
+
+For each provider with a configured opening balance, the UI shows:
+
+Remaining balance in USD
+Remaining balance in tokens (input + output combined)
+
+Both are computed as opening_balance − sum(usage table entries for that provider), so the figure is accurate immediately after every call and survives an app restart.
+
+A provider with no _CREDITS_USD / _CREDITS_TOKENS set in .env shows as unlimited — it still logs usage (so you can review spend later) but never blocks a call for insufficient credit.
+
+When a provider's credits run out:
+
+Further calls to that provider are skipped before any API request is made (you are not charged for a call that gets refused).
+The engine automatically tries the next configured provider in the fallback order.
+If no provider has remaining credit, you get a local extract from the retrieved context instead of a generated answer, with a message indicating this is why.
+5. Resetting a provider's balance for a new period
+
+The opening balance is only written to the credit_accounts table once per provider — changing CLAUDE_CREDITS_USD in .env after that point has no effect on the stored balance, by design (otherwise every restart would silently top up your credits). To start a new period with a fresh balance:
 
 SQLite:
 
-```sql
-DELETE FROM usage;
-DELETE FROM credit_accounts;
-```
+bash
+sqlite3 hybrid_rag_v22.db "DELETE FROM credit_accounts WHERE provider = 'claude'; DELETE FROM usage WHERE provider = 'claude';"
 
 PostgreSQL:
 
-```sql
-DELETE FROM usage;
-DELETE FROM credit_accounts;
-```
+bash
+psql "$DATABASE_URL" -c "DELETE FROM credit_accounts WHERE provider = 'claude'; DELETE FROM usage WHERE provider = 'claude';"
 
-Do this only when you deliberately reset the account period; it removes the locally recorded usage history but does not change provider-side billing.
+Then restart the app (or start a new Gradio session) with the new CLAUDE_CREDITS_USD / CLAUDE_CREDITS_TOKENS values in .env — the next read will re-seed credit_accounts from those values. Substitute openai or gemini for a different provider. Deleting usage rows for that provider is optional but recommended if you want spend history to reflect only the new period.
+
+6. Switching database backends when you already have data
+
+Switching DATABASE_URL on or off (see the README's Choosing SQLite vs. PostgreSQL section for the exact commands) does not migrate existing documents, chunks, comparisons, or usage history between backends — each store is independent. If you've been running on SQLite and want to move to PostgreSQL without re-uploading every paper:
+
+Start the app with DATABASE_URL set to your PostgreSQL instance (this creates the empty schema there).
+Re-upload your existing papers (or re-point them from uploads/ — the files themselves aren't deleted by switching backends, only the SQLite database's index of them stops being read).
+Credit and usage history does not carry over automatically; if you want continuity, re-run the reset commands in section 5 against the new backend with the same opening-balance environment variables, and treat any usage already recorded in SQLite as a separate historical record.
+
+There is no built-in migration command in v22 — this is a manual re-ingestion step, not a data copy.
+
+7. Checking which backend and pgvector status are active
+
+On startup, v22.py prints (and the Gradio process log shows) one of:
+
+PostgreSQL + pgvector active, HNSW index created
+pgvector unavailable; storing embeddings as JSON: <reason>
+SQLite active
+
+If you expected pgvector's native vector search and instead see the JSON fallback message, your database role likely lacks CREATE EXTENSION privileges — ask your database administrator to run CREATE EXTENSION vector; once as a superuser, then restart the app so it can create the HNSW index.
