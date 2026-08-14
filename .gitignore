@@ -1,0 +1,43 @@
+﻿# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Database files (large, regenerated)
+*.db
+*.sqlite
+*.sqlite3
+hybrid_rag_v22
+
+# Environment variables (secrets!)
+.env
+
+# Hugging Face cache
+hf_cache/
+.cache/
+
+# Docker artifacts
+*.tar
+*.tar.gz
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Large files – uploads folder
+uploads/
+
+# Evaluation cache
+.deepeval/

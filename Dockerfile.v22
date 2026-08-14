@@ -1,0 +1,22 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies (PostgreSQL client, build tools)
+RUN apt-get update && apt-get install -y \
+    gcc \
+    sqlite3 \
+    libpq-dev \
+    postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir --timeout=1000 -r requirements.txt
+
+# Copy v22 files
+COPY v22.py .
+COPY gradio-ui.py .
+
+EXPOSE 7860
+
+CMD ["python", "gradio-ui.py"]
