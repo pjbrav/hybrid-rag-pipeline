@@ -1,5 +1,35 @@
 USAGE
 
+HOW TO OPEN VIA GITHUB DIRECTLY(NO DOCKER)(DOCKER ISN'T WORKING AS OF 16th August 2026)
+# 1. Clone the repository
+git clone https://github.com/pjbrav/hybrid-rag-pipeline.git
+cd hybrid-rag-pipeline
+
+# 2. Create and activate a virtual environment
+python -m venv venv
+# On Windows:
+venv\Scripts\activate
+# On Mac/Linux:
+source venv/bin/activate
+
+# 3. Install dependencies
+pip install -r requirements.txt
+
+# 4. Create .env file from template
+copy .env.template .env   # Windows
+# cp .env.template .env   # Mac/Linux
+
+# 5. Edit .env with your API keys (use any text editor)
+# Open .env and fill in your keys (Claude, OpenAI, or Gemini)
+# Notepad .env   (Windows)
+# nano .env      (Mac/Linux)
+
+# 6. Run the app
+python gradio-ui.py
+
+# 7. Open http://localhost:7860 in your browser
+
+
 Day-to-day operation of Hybrid RAG v22: uploading papers (including ZIPs), reading the credit display, resetting a provider's balance, and switching database backends when you already have data in one of them.
 
 1. Starting the app
