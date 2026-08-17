@@ -1,5 +1,8 @@
 USAGE
 
+One-line local Python Run command: # Local Python(for powershell)
+git clone https://github.com/pjbrav/hybrid-rag-pipeline.git; cd hybrid-rag-pipeline; python -m venv venv; .\venv\Scripts\Activate; pip install -r requirements.txt; copy .env.template .env; python gradio-ui.py
+
 HOW TO OPEN VIA GITHUB DIRECTLY(NO DOCKER)(DOCKER ISN'T WORKING AS OF 16th August 2026)
 # 1. Clone the repository
 git clone https://github.com/pjbrav/hybrid-rag-pipeline.git
