@@ -76,7 +76,7 @@ except ImportError:
     RealDictCursor = None
 
 # ===========================================================================
-# Optional embeddings â€“ enable if sentence-transformers is installed
+# Optional embeddings – enable if sentence-transformers is installed
 # ===========================================================================
 _EMBEDDING_AVAILABLE = False
 try:
@@ -885,9 +885,9 @@ class EmbeddingRanker:
         if _EMBEDDING_AVAILABLE:
             try:
                 self.model = SentenceTransformer(EMBEDDING_MODEL_NAME)
-                print(f"âœ… Loaded embedding model: {EMBEDDING_MODEL_NAME}")
+                print(f"✅ Loaded embedding model: {EMBEDDING_MODEL_NAME}")
             except Exception as e:
-                print(f"âš ï¸ Failed to load embedding model: {e}")
+                print(f"⚠️ Failed to load embedding model: {e}")
                 self.model = None
 
     def build_index(self, chunk_texts: Dict[str, str]) -> None:
@@ -903,7 +903,7 @@ class EmbeddingRanker:
             if self.db is not None:
                 self.db.save_embeddings(self.chunk_embeddings)
         except Exception as e:
-            print(f"âš ï¸ Embedding indexing failed: {e}")
+            print(f"⚠️ Embedding indexing failed: {e}")
             self.chunk_embeddings = {}
 
     def rank(self, query: str, candidate_ids: Iterable[str]) -> List[Tuple[str, float]]:
@@ -938,9 +938,9 @@ class CrossEncoderReranker:
         if _CROSS_ENCODER_AVAILABLE:
             try:
                 self.model = CrossEncoder(CROSS_ENCODER_MODEL_NAME)
-                print(f"âœ… Loaded cross-encoder reranker: {CROSS_ENCODER_MODEL_NAME}")
+                print(f"✅ Loaded cross-encoder reranker: {CROSS_ENCODER_MODEL_NAME}")
             except Exception as e:
-                print(f"âš ï¸ Failed to load cross-encoder reranker: {e}")
+                print(f"⚠️ Failed to load cross-encoder reranker: {e}")
                 self.model = None
 
     def rerank(self, query: str, chunk_texts: List[Tuple[str, str]]) -> List[Tuple[str, float]]:
@@ -951,7 +951,7 @@ class CrossEncoderReranker:
             scores = self.model.predict(pairs)
             return [(cid, float(score)) for (cid, _), score in zip(chunk_texts, scores)]
         except Exception as e:
-            print(f"âš ï¸ Cross-encoder reranking failed: {e}")
+            print(f"⚠️ Cross-encoder reranking failed: {e}")
             return []
 
 
@@ -1655,6 +1655,29 @@ class ComparisonEngine:
         self.db.save_comparison(query, results)
         return results
 
+    # -------------------------------------------------------------------------
+    # Single-pipeline execution (added for UI speed-up)
+    # -------------------------------------------------------------------------
+
+    def compare_single(self, query: str, method: str = "hybrid_rag",
+                       provider: str = "auto", api_key: Optional[str] = None) -> Dict[str, Any]:
+        """Run only one pipeline (hybrid_rag, standard_rag, or direct_ai).
+
+        This is used by the Gradio UI to cut the number of API calls from 3 to 1.
+        It resolves provider/key exactly like compare() but only calls the
+        specified method. The result dict has the same structure as a single
+        pipeline output (not wrapped in 'hybrid_rag' etc.).
+        """
+        provider_configs = available_provider_configs(provider, key_override=api_key)
+        if method == "hybrid_rag":
+            return self._hybrid_rag(query, provider_configs)
+        elif method == "standard_rag":
+            return self._standard_rag(query, provider_configs)
+        elif method == "direct_ai":
+            return self._direct_ai(query, provider_configs)
+        else:
+            raise ValueError(f"Unknown method: {method}")
+
     def test_provider_connection(self, provider: str, api_key: Optional[str] = None) -> Tuple[str, Dict[str, Any]]:
         """Send a trivial prompt to verify a provider/key combination works.
 
@@ -1809,5 +1832,3 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         print("\nGoodbye.")
-
-
